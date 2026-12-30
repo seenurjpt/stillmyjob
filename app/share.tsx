@@ -75,7 +75,10 @@ export default function Share({ value, band, mood, shares, jobTitle, name }: {
       setImage({ key, file, url: URL.createObjectURL(blob) });
       setFailed(false);
       setPhone(window.matchMedia("(pointer: coarse)").matches && !!navigator.canShare?.({ files: [file] }));
-    }).catch(() => { if (!gone) setFailed(true); });
+    }).catch((error) => {
+      console.error("Share picture failed", error);
+      if (!gone) setFailed(true);
+    });
     return () => {
       gone = true;
     };
@@ -128,7 +131,7 @@ export default function Share({ value, band, mood, shares, jobTitle, name }: {
   }
 
   return (
-    <section aria-labelledby="share">
+    <section lang="en" aria-labelledby="share">
       <h2 id="share">Share your result</h2>
       <div ref={art} hidden><Robot mood={mood} /><Logo /></div>
       <div className="share">

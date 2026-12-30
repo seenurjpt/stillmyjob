@@ -10,7 +10,8 @@ export const ROBOT_STYLE =
   `.outlined>*{stroke:${INK};stroke-width:2.6;stroke-linejoin:round}` +
   `.fine>*{stroke:${INK};stroke-width:1.8;stroke-linecap:round}.shadow{opacity:.2}`;
 
-export async function picture(svg: SVGSVGElement, width: number, height: number, css = ""): Promise<HTMLImageElement> {
+/** Turns one of our drawings into an image. If the browser refuses, the rest is still drawn, just without it. */
+export async function picture(svg: SVGSVGElement, width: number, height: number, css = ""): Promise<CanvasImageSource> {
   const copy = svg.cloneNode(true) as SVGSVGElement;
   copy.setAttribute("width", String(width));
   copy.setAttribute("height", String(height));
@@ -21,22 +22,35 @@ export async function picture(svg: SVGSVGElement, width: number, height: number,
     copy.prepend(style);
   }
   const image = new Image();
-  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(copy))}`;
-  await image.decode();
-  return image;
+  try {
+    // Wait for "load", not image.decode(): some phones refuse to decode an SVG that loads and draws fine.
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () => reject(new Error("The drawing did not load"));
+      image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(copy))}`;
+    });
+    return image;
+  } catch (error) {
+    console.error("Drawing left out", error);
+    const blank = document.createElement("canvas");
+    blank.width = blank.height = 1;
+    return blank;
+  }
 }
 
 export async function loadFonts(): Promise<{ display: string; body: string }> {
   const root = getComputedStyle(document.documentElement);
   const display = root.getPropertyValue("--font-display").trim() || "sans-serif";
   const body = root.getPropertyValue("--font-body").trim() || "sans-serif";
-  await Promise.all([`800 40px ${display}`, `400 40px ${body}`, `600 40px ${body}`, `700 40px ${body}`].map((font) => document.fonts.load(font)));
+  // A font that fails to load is replaced by the next one in its list, so it must not stop the drawing.
+  await Promise.allSettled([`800 40px ${display}`, `400 40px ${body}`, `600 40px ${body}`, `700 40px ${body}`].map((font) => document.fonts.load(font)));
   return { display, body };
 }
 
 export function box(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, radius: number, fill: string, line: number) {
   c.beginPath();
-  c.roundRect(x, y, w, h, radius);
+  if (c.roundRect) c.roundRect(x, y, w, h, radius);
+  else c.rect(x, y, w, h); // older browsers get square corners
   c.fillStyle = fill;
   c.fill();
   if (!line) return;

@@ -3,8 +3,10 @@ import { BAND_COLOR, box, FATE_COLOR, INK, loadFonts, picture, ROBOT_STYLE, shor
 import { picturesToPdf } from "./pdf";
 import type { Report } from "./schemas";
 import type { Band, Fate } from "./scoring";
+import type { Words } from "./words";
 
 export type ReportPdf = {
+  words: Words;
   title: string; // "Asha's report" or "Your report"
   jobTitle: string;
   headline: string;
@@ -30,6 +32,7 @@ const QUIET = "#35504e";
 const FATE_TEXT: Record<Fate, string> = { ai: "#a52f19", help: "#7a5200", stays: "#176357" };
 
 export async function drawReportPdf(data: ReportPdf): Promise<Blob> {
+  const w = data.words;
   const { display, body } = await loadFonts();
   const [robot, logo] = await Promise.all([picture(data.robot, 600, 642, ROBOT_STYLE), picture(data.logo, 610, 160)]);
   const pages: HTMLCanvasElement[] = [];
@@ -123,21 +126,21 @@ export async function drawReportPdf(data: ReportPdf): Promise<Blob> {
   const number = `${data.value}%`;
   write([number], EDGE - 6, 318, `800 210px ${display}`, 210);
   const beside = EDGE + c.measureText(number).width + 24;
-  write(["of your work", "could be", "done by AI"], beside, 366, `700 34px ${body}`, 42);
+  write(w.captionLines, beside, 366, `700 34px ${body}`, 42);
   const headlineLines = wrap(data.headline, W - EDGE - 740, `800 34px ${display}`);
   write(headlineLines, 740, 406, `800 34px ${display}`, 42);
-  write([`Likely between ${data.low}% and ${data.high}%. This is not your chance of losing your job.`], EDGE, 540, `600 25px ${body}`, 36);
+  write([`${w.between(data.low, data.high)} ${w.notChance}`], EDGE, 540, `600 25px ${body}`, 36);
   y = 630;
 
-  heading("The short version", 100);
+  heading(w.short, 100);
   paragraph(data.report.answer);
   need(60);
   const parts = data.groups.filter((g) => g.share > 0);
   let x = EDGE;
   for (const part of parts) {
-    const w = ((ROOM - (parts.length - 1) * 8) * part.share) / 100;
-    box(c, x, y + 4, w, 40, Math.min(12, w / 2), FATE_COLOR[part.fate], 3);
-    x += w + 8;
+    const wide = ((ROOM - (parts.length - 1) * 8) * part.share) / 100;
+    box(c, x, y + 4, wide, 40, Math.min(12, wide / 2), FATE_COLOR[part.fate], 3);
+    x += wide + 8;
   }
   y += 66;
   // Three columns side by side
@@ -164,7 +167,7 @@ export async function drawReportPdf(data: ReportPdf): Promise<Blob> {
   });
   y += cardHeight + 24;
 
-  heading("Each task, and why", 190);
+  heading(w.eachTask, 190);
   for (const task of data.tasks) {
     const name = wrap(task.name, ROOM - 170, BOLD);
     const reason = task.reason ? wrap(task.reason, ROOM - 48, TEXT) : [];
@@ -178,7 +181,7 @@ export async function drawReportPdf(data: ReportPdf): Promise<Blob> {
     box(c, EDGE + 24, at + 6, ROOM - 48, 14, 7, "#d5e1de", 0);
     if (task.percent > 0) box(c, EDGE + 24, at + 6, Math.max(14, ((ROOM - 48) * task.percent) / 100), 14, 7, FATE_COLOR[task.fate], 0);
     const label = data.groups.find((g) => g.fate === task.fate)?.label ?? "";
-    at = write([`${label}. Takes ${task.share}% of your week.`], EDGE + 24, at + 26, `600 23px ${body}`, 34, FATE_TEXT[task.fate]);
+    at = write([`${label}. ${w.takes(task.share)}`], EDGE + 24, at + 26, `600 23px ${body}`, 34, FATE_TEXT[task.fate]);
     write(reason, EDGE + 24, at, TEXT, 35);
     y += height + 14;
   }
@@ -186,25 +189,25 @@ export async function drawReportPdf(data: ReportPdf): Promise<Blob> {
 
   const { protections, timing, next30Days, next6Months, unsure } = data.report;
   if (protections.length > 0 || timing) {
-    heading("What protects you", 60);
+    heading(w.protects, 60);
     list(protections, false);
-    if (timing) paragraph(`What could change the pace: ${timing}`);
+    if (timing) paragraph(`${w.pace} ${timing}`);
   }
   if (next30Days.length > 0) {
-    heading("Your next 30 days", 60);
+    heading(w.days, 60);
     list(next30Days, true);
   }
   if (next6Months.length > 0) {
-    heading("Your next 6 months", 60);
+    heading(w.months, 60);
     list(next6Months, true);
   }
-  heading("How we worked this out", 110);
+  heading(w.how, 110);
   paragraph(
-    `AI rated how much of each task current tools can do and what protects it, using your answers. Fixed code then weighed each task by the time it takes and added them up to ${data.value}%. The ratings are estimates and can be wrong, so do not make a big career decision on this alone.`,
+    w.method(data.value),
   );
   if (unsure.length > 0) {
     need(90);
-    paragraph("What we had to guess:", BOLD);
+    paragraph(w.guessed, BOLD);
     list(unsure, false);
   }
 
@@ -214,7 +217,7 @@ export async function drawReportPdf(data: ReportPdf): Promise<Blob> {
     foot.font = `600 22px ${body}`;
     foot.fillText(data.site, EDGE, H - 52);
     foot.textAlign = "right";
-    foot.fillText(`Page ${i + 1} of ${pages.length}`, W - EDGE, H - 52);
+    foot.fillText(w.page(i + 1, pages.length), W - EDGE, H - 52);
   });
   const jpegs = await Promise.all(pages.map(async (page) => {
     const blob = await new Promise<Blob | null>((resolve) => page.toBlob(resolve, "image/jpeg", 0.9));

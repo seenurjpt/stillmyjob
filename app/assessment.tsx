@@ -6,6 +6,7 @@ import { findRoles, ROLES } from "@/lib/roles";
 import type { Report } from "@/lib/schemas";
 import { normaliseShares, setShare, type Band, type Fate, type Score, type ScoredTask, type Task } from "@/lib/scoring";
 import { EXPERIENCE, STARTERS, type Situation } from "@/lib/starters";
+import { LANG, WORDS, type Language, type Words } from "@/lib/words";
 import BotCheck from "./bot-check";
 import Hero from "./hero";
 import Loader, { type LoaderKind } from "./loader";
@@ -16,7 +17,6 @@ import Topbar from "./topbar";
 
 type Path = "role" | "describe";
 type Step = "home" | Path | "confirm" | "questions" | "report" | "result";
-type Language = "english" | "hinglish";
 type Answer = { question: string; answer: string };
 type Question = { question: string; why: string; options: string[]; suggested: string };
 type Profile = { jobTitle: string; language: Language; tasks: Task[] };
@@ -85,6 +85,10 @@ export default function Assessment({ children }: { children?: ReactNode }) {
   const [result, setResult] = useState<ResultData | null>(null);
   const [busy, setBusy] = useState<LoaderKind | null>(null);
   const [error, setError] = useState("");
+  // Until the language is known (picked for a role, or noticed in what they wrote), the site speaks English.
+  const language: Language = step === "home" || step === "role" || step === "describe" ? "english" : (profile?.language ?? "english");
+  const w = WORDS[language];
+  const lang = LANG[language];
   const heading = useRef<HTMLHeadingElement>(null);
   const workBox = useRef<HTMLTextAreaElement>(null);
   const consentBox = useRef<HTMLInputElement>(null);
@@ -282,7 +286,7 @@ export default function Assessment({ children }: { children?: ReactNode }) {
     if (!profile) return;
     const unnamed = profile.tasks.findIndex((t) => !t.name.trim());
     if (unnamed >= 0) {
-      setError("One task has no name. Give it a name or remove it.");
+      setError(w.unnamed);
       return taskList.current?.querySelectorAll<HTMLTextAreaElement>(".name")[unnamed]?.focus();
     }
     const p = { ...profile, tasks: normaliseShares(profile.tasks) };
@@ -359,8 +363,8 @@ export default function Assessment({ children }: { children?: ReactNode }) {
       <div role="status">
         {checking && (
           <p className="checking">
-            <b>Checking that you are a person<span className="dots" aria-hidden="true"><i /><i /><i /></span></b>
-            This will continue on its own. If you see a box above, please tick it.
+            <b>{w.checking}<span className="dots" aria-hidden="true"><i /><i /><i /></span></b>
+            {w.checkingNote}
           </p>
         )}
       </div>
@@ -415,7 +419,7 @@ export default function Assessment({ children }: { children?: ReactNode }) {
   const canResume = resume !== null && ready[resume];
   const topbar = <Topbar page={step === "home" ? "home" : "steps"} busy={step !== "home"} onHome={() => { stopWaiting(); if (step !== "home") show("home"); else window.scrollTo({ top: 0, behavior: "smooth" }); }} />;
 
-  if (busy && loading) return <>{topbar}<Loader key={busy} kind={busy} tasks={profile?.tasks} name={firstName} /></>;
+  if (busy && loading) return <>{topbar}<Loader key={busy} kind={busy} tasks={profile?.tasks} name={firstName} language={language} /></>;
 
   if (step === "home" || !ready[step]) {
     return (
@@ -580,13 +584,13 @@ export default function Assessment({ children }: { children?: ReactNode }) {
     return (
       <>
       {topbar}
-      <main className="enter">
-        <Stepper current={1} part={0.5} />
+      <main className="enter" lang={lang}>
+        <Stepper current={1} part={0.5} steps={w.steps} />
         <div className="asking">
           <Robot mood="calm" />
           <div className="bubble">
-            <h1 ref={heading} tabIndex={-1} className="ask">Is this your normal week{firstName && `, ${firstName}`}?</h1>
-            <p>{profile.jobTitle}. Slide to show where your time goes. The rest adjusts by itself.</p>
+            <h1 ref={heading} tabIndex={-1} className="ask">{w.week(firstName)}</h1>
+            <p>{profile.jobTitle}. {w.slide}</p>
           </div>
         </div>
         <ul className="tasks" ref={taskList}>
@@ -595,13 +599,13 @@ export default function Assessment({ children }: { children?: ReactNode }) {
               <div className="row">
                 <span className="grow" data-text={t.name}>
                   <textarea
-                    className="name" rows={1} aria-label={`Task ${i + 1}, tap to edit`} maxLength={160} value={t.name} placeholder="What is this task?"
+                    className="name" rows={1} aria-label={w.taskEdit(i + 1)} maxLength={160} value={t.name} placeholder={w.taskEmpty}
                     onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }}
                     onChange={(e) => setTasks((tasks) => tasks.map((x, n) => (n === i ? { ...x, name: e.target.value.replace(/\n/g, " ") } : x)))}
                   />
                 </span>
                 <button
-                  className="remove" aria-label={`Remove task ${i + 1}: ${t.name}`} title="Remove" disabled={only}
+                  className="remove" aria-label={w.taskRemove(i + 1, t.name)} title={w.remove} disabled={only}
                   onClick={() => setTasks((tasks) => normaliseShares(tasks.filter((_, n) => n !== i)))}
                 >
                   <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" /></svg>
@@ -611,7 +615,7 @@ export default function Assessment({ children }: { children?: ReactNode }) {
                 <input
                   type="range" min={1} max={only ? 100 : 95} disabled={only} value={shares[i].share}
                   style={{ "--fill": `${shares[i].share}%` } as React.CSSProperties}
-                  aria-label={`Time spent on ${t.name || `task ${i + 1}`}`} aria-valuetext={`${shares[i].share} percent of your week`}
+                  aria-label={w.taskTime(t.name, i + 1)} aria-valuetext={w.taskShare(shares[i].share)}
                   onChange={(e) => setTasks((tasks) => setShare(tasks, i, Number(e.target.value)))}
                 />
                 <strong>{shares[i].share}%</strong>
@@ -619,11 +623,11 @@ export default function Assessment({ children }: { children?: ReactNode }) {
             </li>
           ))}
         </ul>
-        {profile.tasks.length < 10 && <button className="add" onClick={addTask}>+ Add something we missed</button>}
+        {profile.tasks.length < 10 && <button className="add" onClick={addTask}>{w.addTask}</button>}
         {status}
         <div className="actions">
-          <button className="primary big" aria-disabled={checking} onClick={confirmTasks}>Yes, this is my week</button>
-          <button className="text" onClick={() => { setError(""); show(path); }}>Back</button>
+          <button className="primary big" aria-disabled={checking} onClick={confirmTasks}>{w.weekYes}</button>
+          <button className="text" onClick={() => { setError(""); show(path); }}>{w.back}</button>
         </div>
       </main>
       </>
@@ -635,8 +639,8 @@ export default function Assessment({ children }: { children?: ReactNode }) {
     return (
       <>
       {topbar}
-      <main className="enter interview">
-        <Tracker answers={answers} sending={thinking ? (skipping ? "skipped" : "done") : null} />
+      <main className="enter interview" lang={lang}>
+        <Tracker w={w} answers={answers} sending={thinking ? (skipping ? "skipped" : "done") : null} />
         <div className="asking">
           <Robot mood={thinking ? "thinking" : "calm"} />
           <div className="bubble">
@@ -651,11 +655,11 @@ export default function Assessment({ children }: { children?: ReactNode }) {
           onSubmit={(e) => { e.preventDefault(); if (reply) answer(reply); }}
         >
           <fieldset className="options" disabled={thinking}>
-            <legend className="hidden">Your answer</legend>
+            <legend className="hidden">{w.yourAnswer}</legend>
             {question.options.map((o) => (
               <label key={o}>
                 <input type="radio" name="answer" checked={picked === o} onChange={() => setPicked(o)} />
-                <span>{o}{o === question.suggested && <em>Our guess</em>}</span>
+                <span>{o}{o === question.suggested && <em>{w.guess}</em>}</span>
               </label>
             ))}
             <label>
@@ -663,21 +667,21 @@ export default function Assessment({ children }: { children?: ReactNode }) {
                 setPicked(OTHER);
                 requestAnimationFrame(() => ownWords.current?.scrollIntoView({ block: "nearest" }));
               }} />
-              <span>Something else</span>
+              <span>{w.other}</span>
             </label>
           </fieldset>
           {picked === OTHER && (
-            <label className="field" ref={ownWords}>Tell us in your own words
+            <label className="field" ref={ownWords}>{w.ownWords}
               <input value={typed} maxLength={600} readOnly={thinking} onChange={(e) => setTyped(e.target.value)} />
             </label>
           )}
-          {picked !== OTHER && <p className="quiet hint">We picked our best guess. Change it if it is not right.</p>}
+          {picked !== OTHER && <p className="quiet hint">{w.guessNote}</p>}
           {status}
           <div className="actions">
-            <button className="primary" disabled={!reply} aria-disabled={thinking}>Next</button>
-            <button type="button" className="text" aria-disabled={thinking} onClick={() => answer(SKIPPED)}>Skip this one</button>
+            <button className="primary" disabled={!reply} aria-disabled={thinking}>{w.next}</button>
+            <button type="button" className="text" aria-disabled={thinking} onClick={() => answer(SKIPPED)}>{w.skip}</button>
             <p role="status">
-              {thinking && <>{skipping ? "No problem" : "Got it"}{firstName && `, ${firstName}`}. Thinking<span className="dots" aria-hidden="true"><i /><i /><i /></span></>}
+              {thinking && <>{skipping ? w.noProblem : w.gotIt}{firstName && `, ${firstName}`}. {w.thinking}<span className="dots" aria-hidden="true"><i /><i /><i /></span></>}
             </p>
           </div>
         </form>
@@ -690,32 +694,32 @@ export default function Assessment({ children }: { children?: ReactNode }) {
     return (
       <>
       {topbar}
-      <main className="loader">
+      <main className="loader" lang={lang}>
         <Robot mood="concerned" />
-        <h1 ref={heading} tabIndex={-1}>Your report did not come through</h1>
+        <h1 ref={heading} tabIndex={-1}>{w.noReport}</h1>
         {status}
-        <p>Your answers are safe on this page. You do not need to start again.</p>
-        <button className="primary" onClick={() => run("report", (call) => makeReport(call, profile, answers))}>Try again</button>
+        <p>{w.safe}</p>
+        <button className="primary" onClick={() => run("report", (call) => makeReport(call, profile, answers))}>{w.tryAgain}</button>
       </main>
       </>
     );
   }
 
   if (step === "result" && result && profile) {
-    return <>{topbar}<Result data={result} jobTitle={profile.jobTitle} name={fullName} headingRef={heading} onRestart={restart} /></>;
+    return <>{topbar}<Result language={language} data={result} jobTitle={profile.jobTitle} name={fullName} headingRef={heading} onRestart={restart} /></>;
   }
   return null;
 }
 
 /** Shows every question at once: answered, this one, and still to come. */
-function Tracker({ answers, sending }: { answers: Answer[]; sending: "done" | "skipped" | null }) {
+function Tracker({ w, answers, sending }: { w: Words; answers: Answer[]; sending: "done" | "skipped" | null }) {
   const now = answers.length;
   const left = MAX_QUESTIONS - now - 1;
   return (
     <div className="tracker">
       <p>
-        <strong>Question {now + 1} <span>of {MAX_QUESTIONS}</span></strong>
-        <span className="left">{left > 0 ? `Up to ${left} more` : "Last question"}</span>
+        <strong>{w.question} {now + 1} <span>{w.of(MAX_QUESTIONS)}</span></strong>
+        <span className="left">{w.left(left)}</span>
       </p>
       <ol aria-hidden="true">
         {Array.from({ length: MAX_QUESTIONS }, (_, i) => {
@@ -727,7 +731,7 @@ function Tracker({ answers, sending }: { answers: Answer[]; sending: "done" | "s
           );
         })}
       </ol>
-      {left > 0 && <p className="sooner">{now + 1 < MIN_QUESTIONS ? `At least ${MIN_QUESTIONS} questions. After that, we stop as soon as we know enough.` : "We may finish after this one if we know enough."}</p>}
+      {left > 0 && <p className="sooner">{now + 1 < MIN_QUESTIONS ? w.atLeast(MIN_QUESTIONS) : w.maybeLast}</p>}
     </div>
   );
 }
