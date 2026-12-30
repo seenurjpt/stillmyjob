@@ -170,6 +170,9 @@ html { scroll-padding-top: 5rem; }
 .inline { min-height: 0; padding: 0; font-weight: 600; }
 .chips-field + .chips-field { margin-top: 0; }
 .bot-check:not(:empty) { margin: 1rem 0; }
+.checking { margin: 1rem 0; padding: .8rem 1rem; background: var(--picked); border: var(--edge); border-radius: var(--round-small); }
+.checking b { display: block; }
+.primary[aria-disabled="true"] { opacity: .5; cursor: default; pointer-events: none; }
 .privacy { width: calc(100% - 2rem); margin: 1.5rem auto 3rem; padding: 1.75rem 1.25rem; background: #fff; border: var(--edge); border-radius: var(--round); }
 @media (min-width: 40rem) { .topbar ~ .privacy { padding: 2.5rem; } }
 .privacy h2 { margin: 2rem 0 .5rem; }

@@ -37,7 +37,6 @@ class ApiError extends Error {
     super(message);
   }
 }
-const CHECKING = "One moment, we are checking that you are a person.";
 type Call = <T>(path: string, body: unknown) => Promise<T>;
 
 async function post<T>(path: string, body: unknown): Promise<T> {
@@ -67,7 +66,8 @@ export default function Assessment({ children }: { children?: ReactNode }) {
   const [verified, setVerified] = useState(false);
   const [checkRound, setCheckRound] = useState(0);
   const token = useRef("");
-  const waiting = useRef(false); // they pressed the button before the check finished
+  const [checking, setChecking] = useState(false); // they pressed the button before the check finished
+  const again = useRef<() => void>(() => {}); // what to do once the check finishes
   const [situation, setSituation] = useState<Situation>("working");
   // Stays in this browser tab. It is never sent to our server or the AI, so keep it out of `person` below.
   const [name, setName] = useState("");
@@ -103,6 +103,7 @@ export default function Assessment({ children }: { children?: ReactNode }) {
     if (next === "home" && current.current !== "home") setResume(current.current);
     if (next !== current.current) {
       window.history[replace ? "replaceState" : "pushState"]({ step: next }, "");
+      setChecking(false);
     }
     current.current = next;
     setStep(next);
@@ -111,7 +112,7 @@ export default function Assessment({ children }: { children?: ReactNode }) {
   /** Leaving a loading screen: ignore whatever that request returns. */
   function stopWaiting() {
     job.current += 1;
-    waiting.current = false;
+    setChecking(false);
     setBusy(null);
     setError("");
   }
@@ -154,9 +155,11 @@ export default function Assessment({ children }: { children?: ReactNode }) {
   async function run(kind: LoaderKind, work: (call: Call) => Promise<void>) {
     if (busy) return;
     if (TURNSTILE_SITE_KEY && !verified && !token.current) {
-      waiting.current = true;
-      return setError(CHECKING);
+      setError("");
+      again.current = () => run(kind, work);
+      return setChecking(true);
     }
+    setChecking(false);
     const id = ++job.current;
     setError("");
     setBusy(kind);
@@ -333,21 +336,34 @@ export default function Assessment({ children }: { children?: ReactNode }) {
 
   const status = (
     <>
-      {TURNSTILE_SITE_KEY && !verified && (
+      {/* The role screen makes no request, so the check waits for the next screen. Otherwise people could be asked twice. */}
+      {TURNSTILE_SITE_KEY && !verified && step !== "role" && (
         <BotCheck
           key={checkRound}
           onToken={(t) => {
             token.current = t;
             if (!t) return;
-            setError((e) => (e === CHECKING ? "" : e));
-            if (!waiting.current) return;
-            waiting.current = false;
+            if (!checking) return;
+            setChecking(false);
+            // These two can still be edited while we wait, so read them fresh.
             if (step === "describe") submitDescription();
-            if (step === "confirm") confirmTasks();
+            else if (step === "confirm") confirmTasks();
+            else again.current();
           }}
-          onProblem={() => setError("The person check could not load. Turn off your ad blocker for this site or try another network, then refresh.")}
+          onProblem={() => {
+            setChecking(false);
+            setError("The person check could not load. Turn off your ad blocker for this site or try another network, then refresh.");
+          }}
         />
       )}
+      <div role="status">
+        {checking && (
+          <p className="checking">
+            <b>Checking that you are a person<span className="dots" aria-hidden="true"><i /><i /><i /></span></b>
+            This will continue on its own. If you see a box above, please tick it.
+          </p>
+        )}
+      </div>
       <div role="alert">{error && <p className="error">{error}</p>}</div>
     </>
   );
@@ -549,7 +565,7 @@ export default function Assessment({ children }: { children?: ReactNode }) {
           {agree}
           {status}
           <div className="actions">
-            <button className="primary big">Continue</button>
+            <button className="primary big" aria-disabled={checking}>Continue</button>
             <button type="button" className="text" onClick={() => { setError(""); show("home"); }}>Back</button>
           </div>
         </form>
@@ -606,7 +622,7 @@ export default function Assessment({ children }: { children?: ReactNode }) {
         {profile.tasks.length < 10 && <button className="add" onClick={addTask}>+ Add something we missed</button>}
         {status}
         <div className="actions">
-          <button className="primary big" onClick={confirmTasks}>Yes, this is my week</button>
+          <button className="primary big" aria-disabled={checking} onClick={confirmTasks}>Yes, this is my week</button>
           <button className="text" onClick={() => { setError(""); show(path); }}>Back</button>
         </div>
       </main>
