@@ -11,6 +11,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(BASE_URL),
   title: { default: `${BRAND}: ${TAGLINE}`, template: `%s | ${BRAND}` },
   applicationName: BRAND,
+  verification: { google: "bo86p4qqe_q0isjJv-mxSTIz_pivQV3biTRmANMozQ4" }, // Google Search Console. Keep it, or the site loses its verification.
 };
 
 export const viewport: Viewport = { themeColor: "#f8bd43" };
